@@ -196,3 +196,10 @@ footer{border-top:1px solid var(--line);max-width:1284px;margin:auto;padding:26p
 .opinion button{display:block;width:100%;text-align:left;background:none;border:0;border-top:1px solid var(--line);color:inherit;cursor:pointer;padding:14px 10px;font:inherit}
 .opinion button:hover,.opinion button:focus-visible{background:var(--raised);color:var(--soft)}
 .opinion button:last-child{color:var(--muted)}
+
+#releases .section-head{display:flex;flex-wrap:wrap;gap:12px;align-items:center}
+#releases .section-head>div:first-child{margin-right:auto}
+#releases .chips{display:flex;gap:6px;max-width:100%;flex-wrap:wrap}
+#releases .chip{font-size:13px;padding:8px 12px}
+#releases .album-grid>p{font-size:14px}
+@media(max-width:680px){#releases .section-head>div:first-child{width:100%}#releases .section-head{gap:9px}#releases .chip{font-size:12px;padding:8px 10px}}

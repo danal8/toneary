@@ -30,3 +30,20 @@ test('no gems with missing popularity or weak vote evidence',()=>{
  assert.ok(!gem({...item,listeners:8000}))
  assert.ok(affinity({...a,tags:['rock']},['Rock'],new Set())>0)
 })
+import {studio,freshAlbum,mixYears,closeGenres} from '../discovery.js'
+test('release windows only include full, valid original studio dates',()=>{
+ const release={type:'Album',title:'Example',date:'2026-11-24'}
+ const day='2026-12-23'
+ assert.ok(freshAlbum(release,day,30))
+ for(const date of ['2026-11-23','2026-12-24','2026-12','2026-11-31'])assert.ok(!freshAlbum({...release,date},day,30))
+ for(const title of ['Live at Home','X (Remastered)','Deluxe Edition','Greatest Hits'])assert.ok(!studio({...release,title}))
+ assert.ok(!studio({...release,secondary:['Compilation']}))
+ assert.ok(!studio({...release,type:'EP'}))
+})
+test('personal list covers three periods with fallback',()=>{
+ const rows=['1995-01-02','2024-01-02','2026-12-01'].flatMap((date,j)=>Array.from({length:14},(_,i)=>({date,title:'X',type:'Album',artist:'Artist '+j+' '+i})))
+ const mix=mixYears(rows,'2026-12-23').slice(0,12)
+ assert.deepEqual(['2026','2024','1995'].map(y=>mix.filter(a=>a.date.startsWith(y)).length),[5,4,3])
+ assert.equal(mixYears(rows.slice(0,14),'2026-12-23').length,14)
+ assert.deepEqual(closeGenres(['rock','art rock','post-rock']),['art rock','post rock'])
+})

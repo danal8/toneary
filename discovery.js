@@ -50,3 +50,38 @@ export function history(day,state){
  for(const [k,d] of Object.entries(state.seen))if(age(day,d)>=30)delete state.seen[k]
  return state
 }
+
+export function studio(a){
+ return a.type==='Album'&&!(a.secondary||[]).length&&!/\b(live (at|in|from|on)|remaster\w*|deluxe|anthology|remix\w*|soundtrack|anniversary|expanded edition|greatest hits|reissue|compilation|best of|box set|unplugged)\b|[(\[]live[)\]]|^live$| - live$|ζωνταν[αή]/iu.test(a.title)
+}
+export function freshAlbum(a,day,limit=180){
+ if(!/^\d{4}-\d\d-\d\d$/.test(a.date)||!studio(a))return false
+ const d=age(day,a.date)
+ return d>=0&&d<limit&&new Date(a.date).toISOString().slice(0,10)===a.date
+}
+export function mixYears(sorted,day){
+ const bins=[[],[],[]],out=[],artists=new Set()
+ const cutoff=String(Number(day.slice(0,4))-5)+day.slice(4)
+ for(const a of sorted){
+  if(!a.date||a.date>day||!studio(a))continue
+  bins[freshAlbum(a,day)?0:a.date>=cutoff?1:2].push(a)
+ }
+ // 5 recent, 4 from the rest of the last five years, 3 older.
+ const plan=[0,1,2,0,1,0,2,1,0,2,1,0]
+ for(let i=0;i<36;i++){
+  const order=[...new Set([plan[i%12],0,1,2])]
+  let item
+  for(const j of order){
+   const b=bins[j],n=b.findIndex(x=>!artists.has(clean(x.artist)))
+   if(n>=0){item=b.splice(n,1)[0];break}
+  }
+  if(!item)break
+  out.push(item);artists.add(clean(item.artist))
+ }
+ return out
+}
+export function closeGenres(tags){
+ const unique=[...new Set(tags.map(clean).filter(Boolean))]
+ const specific=unique.filter(t=>!['rock','pop','electronic','metal','alternative','indie','english','british','american','uk','usa','seen live'].includes(t))
+ return (specific.length?specific:unique).slice(0,5)
+}

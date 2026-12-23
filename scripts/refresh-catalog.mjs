@@ -4,6 +4,8 @@ const day=new Intl.DateTimeFormat('sv-SE',{timeZone:'Europe/Athens'}).format(new
 const date=n=>new Date(Date.parse(day)-n*86400000).toISOString().slice(0,10)
 const lb='https://api.listenbrainz.org/1/'
 const start=Date.now()
+
+let recovered=0
 async function get(url,options={}){
  if(Date.now()-start>175000)return null
  try{
@@ -12,7 +14,7 @@ async function get(url,options={}){
   return await res.json()
  }catch(e){console.warn(new URL(url).pathname,e.message);return null}
 }
-const old=await get('https://danal8.github.io/toneary/data/rotation.json?day='+day)
+const old=await get('https://danal8.github.io/toneary/data/rotation.json?day='+day)||await get('https://danal8.github.io/toneary/data/rotation.json')
 const base=JSON.parse(await readFile('data/popular-albums.json','utf8'))
 const byId=new Map(),weekly=new Map(),ids=new Map()
 const valid=id=>/^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/i.test(id)
@@ -24,15 +26,18 @@ const add=a=>{
 for(const a of old?.items||[])if(a.date>=date(365*5)||a.lastChart>=date(60))add(a)
 async function releases(){
  const spans=[[0,6],[7,14],[15,29],[30,59],[60,89],[90,134],[135,179],[0,29,'rock'],[0,89,'metal'],[0,179,'alternative rock'],[0,179,'indie rock'],[0,179,'greek'],[180,730],[731,1825]]
- for(const [lo,hi,tag] of spans){
+ for(const [lo,hi,tag,second] of spans){
+  if(Date.now()-start>145000)break
   const q='primarytype:album AND status:official AND firstreleasedate:['+date(hi)+' TO '+date(lo)+'] AND NOT secondarytype:*'+(tag?' AND tag:"'+tag+'"':'')
   const result=await get('https://musicbrainz.org/ws/2/release-group/?'+new URLSearchParams({query:q,fmt:'json',limit:100}))
+  if(!result&&!second)spans.push([lo,hi,tag,true])
+  if(second&&result)recovered++
   for(const x of result?.['release-groups']||[]){
    if(x['secondary-types']?.length)continue
    const c=x['artist-credit']?.[0]
    add({id:x.id,title:x.title,artist:c?.name||c?.artist?.name,artistId:c?.artist?.id,date:x['first-release-date'],year:x['first-release-date']?.slice(0,4),type:x['primary-type'],secondary:[],tags:(x.tags||[]).map(t=>t.name).slice(0,10),studio:true})
   }
-  await wait(1150)
+  await wait(result?1500:3500)
  }
 }
 async function charts(){
@@ -75,6 +80,7 @@ for(const a of items){
  a.gain=prior&&counts[a.id]!=null?Math.max(0,counts[a.id]-series[prior][a.id])||0:0
 }
 const total=new Set([...base.items,...items].map(a=>a.id)).size
-console.log('TONEARY_CATALOG',JSON.stringify({day,total,added:total-base.items.length,charts:ids.size,days30:fresh.filter(a=>a.date>=date(29)).length,days90:fresh.filter(a=>a.date>=date(89)).length,days180:fresh.length,listeners:Object.keys(counts).length,sample:fresh.filter(a=>a.tags?.length).slice(0,3).map(a=>[a.title,a.date])}))
+console.log('TONEARY_CATALOG',JSON.stringify({day,total,recovered,previous:old?.items?.length,added:total-base.items.length,charts:ids.size,days30:fresh.filter(a=>a.date>=date(29)).length,days90:fresh.filter(a=>a.date>=date(89)).length,days180:fresh.length,listeners:Object.keys(counts).length,sample:fresh.filter(a=>a.tags?.length).slice(0,3).map(a=>[a.title,a.date])}))
+if(!items.length&&!old?.items?.length)throw Error('Both providers unavailable, retain the previous deployment')
 if(!items.length&&old?.items?.length)await writeFile('data/rotation.json',JSON.stringify(old))
 else await writeFile('data/rotation.json',JSON.stringify({day,prior,series,items}))

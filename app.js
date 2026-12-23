@@ -1,4 +1,4 @@
-import {key,clean,matches,varied,available,affinity,gem,history as historyFeed} from './discovery.js?v=8';
+import {freshAlbum,mixYears,closeGenres,studio,key,clean,matches,varied,available,affinity,gem,history as historyFeed} from './discovery.js?v=9';
 import {albumReviews,savedReviews,reviewsHTML,extraAudienceHTML} from './reviews.js?v=7';
 import {albumAudience,trustedRating} from './audience.js?v=7';
 import {isArtistEntry,artistRecord,artistFavourites,albumEntries} from './artist-library.js?v=7';
@@ -9,7 +9,7 @@ import {mountAccount} from './account-ui.js?v=7';
 import {SearchUI} from './ui-search.js?v=7';
 import {groupCredits} from './credits.js?v=7';
 import {greekLive,artistSnapshots,popularity} from './search.js?v=7';
-import {athensDay,hash,profile} from './discovery.js?v=8';
+import {athensDay,hash,profile} from './discovery.js?v=9';
 const $=(s,root=document)=>root.querySelector(s);
 const main=$('#main');
 const escape=value=>String(value??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -113,7 +113,7 @@ function ranked(r,items){
 }
 function allowed(r,a,slot){
  if(slot!=='discovery'&&slot!=='highlight'&&r.reserved?.has(key(a)))return false
- const personal=!['weekly','anniversary','recent'].includes(slot)
+ const personal=!['weekly','anniversary','recent','releases','rising'].includes(slot)
  if(!validId(a.id)||!validId(a.artistId)||!a.title||!a.artist||!available(a,r.state,r.owned,personal))return false
  for(const [name,rows] of r.rows)if(name!==slot&&rows.some(b=>matches(a,b)))return false
  return true
@@ -141,9 +141,10 @@ async function fill(r,id,candidates,limit=10,keep=false){
  r.tokens[id]=ticket
  const current=()=>live(r)&&ticket===r.tokens[id]
  const rows=[],artists=new Set(),atomic=id==='discovery'
- const pool=candidates.filter(a=>allowed(r,a,id)).slice(0,32)
+ const pool=[];for(const a of candidates){if(allowed(r,a,id))pool.push(a);if(pool.length===32)break}
  const gridNode=$('.album-grid',host)
  if(!keep){r.rows.delete(id);gridNode.replaceChildren();host.hidden=true}
+ if(id==='releases'){host.hidden=false;gridNode.innerHTML='<p class="muted">Έλεγχος κυκλοφοριών…</p>'}
  for(let i=0;i<pool.length&&rows.length<limit&&current();i+=atomic?12:5){
   const batch=pool.slice(i,i+(atomic?12:5))
   const checked=await Promise.all(batch.map(a=>verified(r,a).catch(()=>null)))
@@ -163,12 +164,12 @@ async function fill(r,id,candidates,limit=10,keep=false){
    if(ready.length){
     r.rows.set(id,ready);gridNode.innerHTML=ready.map(a=>card(a,true)).join('');gridNode.scrollLeft=0
     host.hidden=false;watch(r,host)
-    r.state.daily={day:r.today,items:ready.map(({id,title,artist,artistId,year,date,type,tags,cover,secondary})=>({id,title,artist,artistId,year,date,type,tags,cover:cover?.startsWith('data:')?undefined:cover,secondary}))}
+    r.state.daily={version:2,day:r.today,items:ready.map(({id,title,artist,artistId,year,date,type,tags,cover,secondary})=>({id,title,artist,artistId,year,date,type,tags,cover:cover?.startsWith('data:')?undefined:cover,secondary}))}
     remember(r)
    }
   }
  if(!rows.length&&keep)toast('Δεν βρέθηκαν άλλες προτάσεις αυτή τη στιγμή.')
- if(!rows.length&&!keep&&['hellenic','weekly','discovery'].includes(id)){
+ if(!rows.length&&!keep&&['hellenic','weekly','discovery','releases'].includes(id)){
   host.hidden=false
   gridNode.innerHTML='<p class="muted">Δεν βρέθηκαν διαθέσιμοι δίσκοι με εξώφυλλο.</p>'
  }
@@ -176,7 +177,7 @@ async function fill(r,id,candidates,limit=10,keep=false){
 }
 async function pickDay(r){
  const host=section(r,'highlight'),state=r.state
- const list=ranked(r,r.pool.filter(a=>allowed(r,a,'highlight'))).filter(a=>!state.days[key(a)]&&!featured.some(f=>matches(a,f)))
+ const list=ranked(r,r.pool.filter(a=>allowed(r,a,'highlight')&&a.tags?.length&&studio(a))).filter(a=>!state.days[key(a)]&&!featured.some(f=>matches(a,f)))
  const prev=r.pool.find(a=>state.days[key(a)]===r.today)
  const fallback=featured.filter(a=>!state.days[key(a)])
  const options=[prev,...list.slice(0,7),...fallback].filter(a=>a&&allowed(r,a,'highlight'))
@@ -205,8 +206,8 @@ async function personalList(r,refresh=false){
   r.taste=tastes(r)
   if(refresh)r.rotation++
   const old=refresh?r.rows.get('discovery')||[]:[]
-  const items=ranked(r,r.pool.filter(a=>allowed(r,a,'discovery')&&!old.some(b=>matches(a,b))))
-  const saved=!refresh&&r.state.daily?.day===r.today?r.state.daily.items:[]
+  const items=mixYears(ranked(r,r.pool.filter(a=>allowed(r,a,'discovery')&&!old.some(b=>matches(a,b)))),r.today)
+  const saved=!refresh&&r.state.daily?.version===2&&r.state.daily.day===r.today?r.state.daily.items:[]
   const choices=[...saved,...items.filter(x=>!saved.some(a=>matches(a,x)))]
   r.reserved=new Set(choices.slice(0,12).map(key))
   const rows=await fill(r,'discovery',choices,12,!!old.length)
@@ -217,7 +218,7 @@ function tabs(name,labels){
  return '<div class="chips">'+labels.map((l,i)=>`<button class="chip ${i?'':'active'}" data-switch="${name}" data-mode="${i}" aria-pressed="${!i}">${l}</button>`).join('')+'</div>'
 }
 async function greekRecords(r,classic){
- const end=Number(r.today.slice(0,4))-3
+ const end=Number(r.today.slice(0,4))-1
  const range=classic?'1950-01-01 TO '+end+'-12-31':(end+1)+'-01-01 TO '+r.today
  const query='(tag:greek OR tag:"greek rock" OR tag:"greek pop" OR tag:entechno OR tag:laiko OR tag:"greek hip hop") AND primarytype:album AND firstreleasedate:['+range+']'
  const data=await api.mb('release-group/',{query,limit:100}).catch(()=>({}))
@@ -232,8 +233,10 @@ async function greekRecords(r,classic){
    items.push(api.normalizeAlbum({...group,'artist-credit':rec['artist-credit'],'first-release-date':date}))
   }
  }
+ if(!classic)items.push(...r.pool.filter(a=>a.tags?.some(t=>/^greek\b/i.test(t))&&freshAlbum(a,r.today,365)))
  if(classic)items.push(...featured.filter(a=>a.greek))
- return ranked(r,items.filter(a=>a.date&&a.date<=r.today&&!a.secondary?.length))
+ const selected=ranked(r,items.filter(a=>a.date&&a.date<=r.today&&studio(a)&&(classic?Number(a.year)<=end:Number(a.year)>end)))
+ return classic?selected:selected.sort((a,b)=>b.date.localeCompare(a.date))
 }
 async function switchList(r,id,mode){
  const host=section(r,id)
@@ -247,7 +250,7 @@ async function switchList(r,id,mode){
  let items=[],caption
  if(id==='hellenic'){
   const result=await (r.greek[mode]??=greekRecords(r,mode).catch(()=>[]))
-  items=result;caption=mode?'Παλαιότερες ελληνικές κυκλοφορίες':'Κυκλοφορίες από το '+(Number(r.today.slice(0,4))-2)
+  items=result;caption=mode?'Παλαιότερες ελληνικές κυκλοφορίες':'Κυκλοφορίες '+r.today.slice(0,4)
  }else{
   items=await (r.chart??=weeklyAlbums().catch(()=>[]))
   const index=new Map(r.pool.map(a=>[a.id,a]))
@@ -263,6 +266,56 @@ async function switchList(r,id,mode){
  $('small',host).textContent=caption
  await fill(r,id,varied(items),10)
 }
+async function catalogue(day){
+ const data=await fetch('./data/rotation.json',{cache:'no-cache',signal:AbortSignal.timeout(6000)}).then(res=>res.json()).catch(()=>null)
+ const items=Array.isArray(data?.items)?data.items:[]
+ if(items.filter(a=>freshAlbum(a,day,30)).length<12){
+  const from=new Date(Date.parse(day)-29*86400000).toISOString().slice(0,10)
+  const q='primarytype:album AND firstreleasedate:['+from+' TO '+day+'] AND NOT secondarytype:*'
+  const extra=await Promise.race([api.mb('release-group/',{query:q,limit:100}).catch(()=>null),api.wait(4000).then(()=>null)])
+  for(const x of extra?.['release-groups']||[])items.push(api.normalizeAlbum(x))
+ }
+ return {items,prior:data?.prior}
+}
+function displayReleases(r){
+ const host=section(r,'releases')
+ const {tags,artists}=tastes(r)
+ for(const b of host.querySelectorAll('[data-switch]')){
+  const on=r[b.dataset.switch]===Number(b.dataset.mode)
+  b.setAttribute('aria-pressed',String(on));b.classList.toggle('active',on)
+ }
+ const span=[30,90,180][r.period]
+ const items=r.pool.filter(a=>freshAlbum(a,r.today,span)&&(!r.tailored||(!r.state.less[a.artistId]&&affinity(a,tags,artists)>0)))
+ const weight=a=>Math.log2(1+(a.listeners||0))+Math.log2(1+(a.weekly||0))+(a.tags?.length?2:0)+(r.tailored?affinity(a,tags,artists):0)
+ items.sort((a,b)=>weight(b)-weight(a)||b.date.localeCompare(a.date))
+ $('small',host).textContent='Studio άλμπουμ · Τελευταίες '+span+' ημέρες'
+ fill(r,'releases',varied(items,1),12)
+}
+async function related(r,rotate=false){
+ const favorites=artistFavourites(library).filter(a=>validId(a.id))
+ const seeds=[...new Map([...favorites,...profile(library).artists].filter(a=>validId(a.id)&&!r.state.less[a.id]).map(a=>[a.id,a])).values()]
+ if(!seeds.length)return
+ const token=r.seedToken=Symbol()
+ const start=rotate?(r.seedIndex??0)+1:Math.floor(Date.parse(r.today)/86400000)
+ for(let i=0;i<Math.min(5,seeds.length);i++){
+  const n=(start+i)%seeds.length,seed=seeds[n]
+  let focus=closeGenres([...(seed.tags||[]),...(r.byArtist.get(seed.id)?.tags||[])])
+  if(!focus.length){
+   const info=await api.getArtist(seed.id).catch(()=>null)
+   focus=closeGenres((info?.genres||[]).map(g=>g.name))
+  }
+  if(!live(r)||r.seedToken!==token)return
+  if(!focus.length)continue
+  const old=rotate?r.rows.get('related')||[]:[]
+  const similar=ranked(r,r.pool.filter(a=>a.artistId!==seed.id&&a.tags?.some(t=>focus.includes(clean(t)))&&!old.some(x=>matches(x,a))&&allowed(r,a,'related')))
+  if(!similar.length)continue
+  r.seedIndex=n
+  heading(r,'related','Με αφετηρία · '+seed.name,focus.join(' · '),'<button class="button ghost small" data-next-seed>↻ '+(seeds.length>1?'Άλλος καλλιτέχνης':'Άλλες προτάσεις')+'</button>')
+  const rows=await fill(r,'related',similar,8)
+  if(rows?.length||!live(r)||r.seedToken!==token)return
+ }
+ if(rotate)toast('Δεν βρέθηκε άλλη αντιστοιχία αυτή τη στιγμή.')
+}
 async function extras(r){
  const artists=artistFavourites(library).filter(a=>validId(a.id))
  if(artists.length)recentAlbums(artists,r.today).then(items=>{
@@ -270,21 +323,7 @@ async function extras(r){
   heading(r,'recent','Νέα από αγαπημένους καλλιτέχνες','Τελευταίες 90 ημέρες')
   fill(r,'recent',varied(items.filter(a=>!a.secondary.some(t=>/compilation|live|remix|soundtrack/i.test(t))&&!/\b(live|remaster(?:ed)?|deluxe|soundtrack)\b/i.test(a.title))))
  }).catch(()=>{})
- const seeds=artists.length?artists:profile(library).artists
- const seed=seeds.length?seeds[Math.floor(Date.parse(r.today)/86400000)%seeds.length]:null
- let tags=seed&&(r.byArtist.get(seed.id)?.tags||seed.tags)||[]
- if(seed&&!tags.length){
-  const info=await api.getArtist(seed.id).catch(()=>null)
-  tags=(info?.genres||[]).map(g=>g.name)
- }
- if(!live(r))return
- if(seed&&tags.length){
-  const focus=tags.slice(0,5)
-  r.taste.tags=[...new Set([...focus,...r.taste.tags])]
-  const similar=ranked(r,r.pool.filter(a=>a.artistId!==seed.id&&affinity(a,focus,new Set())>0))
-  heading(r,'related','Με αφετηρία · '+seed.name,focus.slice(0,3).join(' · '))
-  fill(r,'related',similar,8)
- }
+ related(r).catch(()=>{})
  const genre=r.taste.tags[0]||'alternative rock'
  const more=await r.supplement
  if(!live(r))return
@@ -313,7 +352,7 @@ async function home(){
  let state={days:{},seen:{},more:{},less:{},skip:{},heard:{}}
  try{Object.assign(state,JSON.parse(localStorage.getItem(storage)))}catch{}
  historyFeed(today,state)
- main.innerHTML=`<div class="record-room">${searchForm()}<button class="text-button browse-link" id="browse-albums">Άλμπουμ ανά genre, χρονιά και βαθμολογία →</button>${genreChips()}<div id="highlight">${loading('Επιλέγουμε δίσκο ημέρας…')}</div>${['discovery','related','recent','gems','weekly','hellenic','anniversary'].map(id=>'<section id="'+id+'" hidden></section>').join('')}</div>`
+ main.innerHTML=`<div class="record-room">${searchForm()}<button class="text-button browse-link" id="browse-albums">Άλμπουμ ανά genre, χρονιά και βαθμολογία →</button>${genreChips()}<div id="highlight">${loading('Επιλέγουμε δίσκο ημέρας…')}</div>${['releases','discovery','related','recent','rising','gems','weekly','hellenic','anniversary'].map(id=>'<section id="'+id+'" hidden></section>').join('')}</div>`
  const r=room={owned:[],root:$('.record-room'),user,storage,state,today,rows:new Map(),tokens:{},greek:[],rotation:0,byArtist:new Map()}
  if('IntersectionObserver' in window)r.observer=new IntersectionObserver(entries=>{
   if(!live(r))return
@@ -324,19 +363,22 @@ async function home(){
   }
   clearTimeout(r.timer);r.timer=setTimeout(()=>remember(r),300)
  },{threshold:.5})
- const index=await api.request('./data/popular-albums.json').catch(()=>({items:[]}))
+ const [index,dynamic]=await Promise.all([api.request('./data/popular-albums.json').catch(()=>({items:[]})),catalogue(today)])
  if(!live(r))return
- r.pool=[...index.items,...featured]
+ r.pool=[...new Map([...index.items,...dynamic.items,...featured].filter(a=>validId(a.id)&&validId(a.artistId)).map(a=>[a.id,a])).values()]
+ r.period=r.pool.filter(a=>freshAlbum(a,today,30)).length>=8?0:r.pool.filter(a=>freshAlbum(a,today,90)).length>=8?1:2
+ r.tailored=0
  for(const a of r.pool)if(!r.byArtist.has(a.artistId))r.byArtist.set(a.artistId,a)
  r.owned=albumEntries(library).map(e=>e.album)
  r.taste=tastes(r)
  const genre=r.taste.tags[0]||'alternative rock'
  r.supplement=api.dailyGenre(genre).catch(()=>api.genreAlbums(genre)).catch(()=>({items:[]}))
- if(index.items.length<30){
+ if(r.pool.length<30){
   const extra=await Promise.race([r.supplement,api.wait(3000).then(()=>null)])
   if(!live(r))return
   if(extra){r.pool.push(...extra.items);r.supplementAdded=true}
  }
+ heading(r,'releases','New Releases','',tabs('period',['30 ημέρες','90 ημέρες','180 ημέρες'])+tabs('tailored',['Όλες','Στα γούστα σου']))
  heading(r,'discovery',r.taste.artists.size?'Για εσένα':'Η σημερινή επιλογή','Οι προτάσεις προσαρμόζονται στις επιλογές σου','<button class="button ghost small" data-refresh-recommendations>↻ Νέες προτάσεις</button>')
  heading(r,'weekly','Trending της εβδομάδας','ListenBrainz',tabs('weekly',['Παγκόσμια','Στα γούστα σου']))
  heading(r,'hellenic','Η ελληνική σκηνή','',tabs('hellenic',['Σήμερα','Διαχρονικά']))
@@ -344,6 +386,12 @@ async function home(){
  await pickDay(r)
  if(!live(r))return
  personalList(r)
+ displayReleases(r)
+ const rising=dynamic.items.filter(a=>a.gain>0&&freshAlbum(a,today)).sort((a,b)=>b.gain-a.gain)
+ if(rising.length){
+  heading(r,'rising','Ανερχόμενα','Μεγαλύτερη αύξηση ακροατών στο ListenBrainz από '+dynamic.prior)
+  fill(r,'rising',varied(rising,1),8)
+ }
  fill(r,'anniversary',anniversaries(r.pool,today))
  switchList(r,'weekly',0)
  switchList(r,'hellenic',0)
@@ -383,7 +431,7 @@ function opinion(r,id){
     else{
      const host=section(r,slot)
      host.querySelector('[data-opinion="'+id+'"]')?.closest('.album-card')?.remove()
-     if(!rows.length){if(slot==='discovery')personalList(r,true);else if(!['weekly','hellenic'].includes(slot))host.hidden=true}
+     if(!rows.length){if(slot==='discovery')personalList(r,true);else if(!['weekly','hellenic','releases'].includes(slot))host.hidden=true}
     }
    }
   }
@@ -446,6 +494,8 @@ document.addEventListener('click',async event=>{const b=event.target.closest('bu
   if(b.dataset.save){toggleFavorite(b.dataset.save);return}
   if(b.dataset.search){goSearch(b.dataset.search,'all');return}
   if(b.dataset.opinion){opinion(room,b.dataset.opinion);return}
+  if(b.hasAttribute('data-next-seed')){related(room,true);return}
+  if(['period','tailored'].includes(b.dataset.switch)){room[b.dataset.switch]=Number(b.dataset.mode);displayReleases(room);return}
   if(b.dataset.switch){switchList(room,b.dataset.switch,Number(b.dataset.mode));return}
   if(b.dataset.genre){
    const genre=b.dataset.genre
