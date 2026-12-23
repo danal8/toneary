@@ -180,3 +180,19 @@ footer{border-top:1px solid var(--line);max-width:1284px;margin:auto;padding:26p
  .spotlight .quick-play{font-size:11px;gap:4px}
  .my-score{font-size:11px}
 }
+
+.record-room [hidden]{display:none!important}
+.record-room .section-head small{display:block;margin-top:5px}
+.record-room .section-head .chips{margin:0}
+.record-room .record-actions{position:relative}
+.more-record{display:inline-flex;align-items:center;justify-content:center;cursor:pointer;background:var(--surface);color:var(--text);border:1px solid var(--line);border-radius:50%;font-size:20px;line-height:1;width:36px;height:36px;vertical-align:middle}
+.more-record:hover{color:var(--soft);border-color:var(--soft)}
+.record-room .album-card{position:relative}
+.record-room .album-card>.more-record{position:absolute;top:8px;left:8px;background:#171919df;border-color:#ffffff30}
+.spotlight .more-record{margin-left:10px}
+.opinion{padding:18px;width:min(380px,92vw);border:1px solid var(--line);border-radius:18px;background:var(--surface);color:var(--text)}
+.opinion::backdrop{background:#0009}
+.opinion h3{margin:4px 10px 16px}
+.opinion button{display:block;width:100%;text-align:left;background:none;border:0;border-top:1px solid var(--line);color:inherit;cursor:pointer;padding:14px 10px;font:inherit}
+.opinion button:hover,.opinion button:focus-visible{background:var(--raised);color:var(--soft)}
+.opinion button:last-child{color:var(--muted)}

@@ -1,3 +1,4 @@
+import {key,clean,matches,varied,available,affinity,gem,history as historyFeed} from './discovery.js?v=8';
 import {albumReviews,savedReviews,reviewsHTML,extraAudienceHTML} from './reviews.js?v=7';
 import {albumAudience,trustedRating} from './audience.js?v=7';
 import {isArtistEntry,artistRecord,artistFavourites,albumEntries} from './artist-library.js?v=7';
@@ -7,8 +8,8 @@ import * as account from './account.js?v=7';
 import {mountAccount} from './account-ui.js?v=7';
 import {SearchUI} from './ui-search.js?v=7';
 import {groupCredits} from './credits.js?v=7';
-import {greekLive,artistSnapshots} from './search.js?v=7';
-import {athensDay,chooseDaily,dailyPool,profile} from './discovery.js?v=7';
+import {greekLive,artistSnapshots,popularity} from './search.js?v=7';
+import {athensDay,hash,profile} from './discovery.js?v=8';
 const $=(s,root=document)=>root.querySelector(s);
 const main=$('#main');
 const escape=value=>String(value??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -27,8 +28,8 @@ function routeAlbum(id){return`#/album/${encodeURIComponent(id)}`}
 function routeArtist(id){return`#/artist/${encodeURIComponent(id)}`}
 function coverHTML(album,cls='',eager=false){const local=typeof album.cover==='string'&&/^\.\/assets\/covers\/[a-f\d-]+\.(jpg|png|webp)$/.test(album.cover);const url=local?album.cover:api.safeCover(album.cover);return url?`<img class="${cls}" src="${escape(url)}" alt="Εξώφυλλο: ${escape(album.title)}" loading="${eager?'eager':'lazy'}" decoding="async" data-cover data-album="${album.id}">`:`<div class="${cls} placeholder" role="img" aria-label="Χωρίς διαθέσιμο εξώφυλλο"></div>`}
 function images(){document.querySelectorAll('img[data-cover]').forEach(img=>{if(img.dataset.bound)return;img.dataset.bound='1';let attempted=false;const fallback=async()=>{if(attempted||!img.isConnected)return;attempted=true;const album=itemMap.get(img.dataset.album)||featured.find(a=>a.id===img.dataset.album);try{if(album){let art=await api.catalogArtwork(album)||await api.artwork(album);if(art?.cover){const embedded=await api.embeddedCover(art.cover);if(embedded)art={...art,...embedded}}if(art?.cover){album.cover=art.cover;album.coverSource=art.coverSource;img.src=art.cover;img.addEventListener('error',blank,{once:true});return}}}catch{}blank()};const blank=()=>{if(!img.isConnected||img.dataset.blank)return;img.dataset.blank='1';img.hidden=true;const node=document.createElement('span');node.className='placeholder';node.setAttribute('role','img');node.setAttribute('aria-label','Χωρίς διαθέσιμο εξώφυλλο');img.parentNode.append(node)};img.addEventListener('error',fallback,{once:true});if(img.src.includes('coverartarchive.org'))setTimeout(()=>{if((!img.complete||!img.naturalWidth)&&img.getBoundingClientRect().top<innerHeight+400&&img.getBoundingClientRect().bottom>-400)fallback()},6000)})}
-function card(album){album={...album,rating:album.rating||api.savedRating(album.id)};itemMap.set(album.id,album);const saved=library[album.id]?.favorite;const score=trustedRating(album.rating)?`${Number(album.rating.value).toFixed(2)} / 5`:null;return`<article class="album-card"><a class="album-cover" href="${routeAlbum(album.id)}">${coverHTML(album)}</a><button class="icon-button save-card ${saved?'is-saved':''}" data-save="${escape(album.id)}" aria-label="${saved?'Αφαίρεση από':'Προσθήκη στα'} αγαπημένα: ${escape(album.title)}" aria-pressed="${!!saved}">${saved?'♥':'♡'}</button><h3><a href="${routeAlbum(album.id)}">${escape(album.title)}</a></h3><a class="artist-name" href="${routeArtist(album.artistId)}">${escape(album.artist)}</a><div class="card-bottom"><span>${escape(album.year||'')}${album.tags?.[0]?' · '+escape(album.tags[0]):''}</span>${score?`<span class="rating" title="MusicBrainz · ${album.rating['votes-count']} ψήφοι">★ ${score}<small class="rating-votes">Κοινό · ${album.rating['votes-count']} ${album.rating['votes-count']===1?'ψήφος':'ψήφοι'}${album.rating['votes-count']<10?' · λίγες ψήφοι':''}</small></span>`:''}</div><div class="record-actions">${laterButton(album)}<span class="my-score">${personalScore(album.id)}</span>${spotifyQuick(album)}</div></article>`}
-function grid(items){return`<div class="album-grid">${items.map(card).join('')}</div>`}
+function card(album,feed=false){album={...album,rating:album.rating||api.savedRating(album.id)};itemMap.set(album.id,album);const saved=library[album.id]?.favorite;const score=trustedRating(album.rating)?`${Number(album.rating.value).toFixed(2)} / 5`:null;return`<article class="album-card"><a class="album-cover" href="${routeAlbum(album.id)}">${coverHTML(album)}</a><button class="icon-button save-card ${saved?'is-saved':''}" data-save="${escape(album.id)}" aria-label="${saved?'Αφαίρεση από':'Προσθήκη στα'} αγαπημένα: ${escape(album.title)}" aria-pressed="${!!saved}">${saved?'♥':'♡'}</button><h3><a href="${routeAlbum(album.id)}">${escape(album.title)}</a></h3><a class="artist-name" href="${routeArtist(album.artistId)}">${escape(album.artist)}</a><div class="card-bottom"><span>${escape(album.year||'')}${album.tags?.[0]?' · '+escape(album.tags[0]):''}</span>${score?`<span class="rating" title="MusicBrainz · ${album.rating['votes-count']} ψήφοι">★ ${score}<small class="rating-votes">Κοινό · ${album.rating['votes-count']} ${album.rating['votes-count']===1?'ψήφος':'ψήφοι'}${album.rating['votes-count']<10?' · λίγες ψήφοι':''}</small></span>`:''}</div><div class="record-actions">${laterButton(album)}<span class="my-score">${personalScore(album.id)}</span>${spotifyQuick(album)}</div>${feed?moreButton(album):""}</article>`}
+function grid(items){return`<div class="album-grid">${items.map(a=>card(a)).join('')}</div>`}
 function loading(text='Φέρνουμε τη μουσική…'){return`<div class="loading" role="status"><span class="spinner"></span>${escape(text)}</div>`}
 function empty(title,text,action=''){return`<div class="empty"><h3>${escape(title)}</h3><p>${escape(text)}</p>${action}</div>`}
 function errorView(error){return empty('Δεν φορτώθηκαν τα στοιχεία',navigator.onLine?error.message:'Είσαι εκτός σύνδεσης. Η δισκοθήκη και οι σελίδες που έχουν αποθηκευτεί παραμένουν διαθέσιμες.','<button class="button ghost" data-retry>Δοκιμή ξανά</button>')}
@@ -45,7 +46,6 @@ document.addEventListener('click',event=>{const link=event.target.closest('a[hre
 function back(){const origin=currentAlbum&&albumOrigins.get(location.hash);return currentAlbum?.artistId?`<div class="breadcrumbs">${origin?`<a class="back" href="${escape(origin)}" data-back-results>← Στα αποτελέσματα</a>`:''}<a class="back" href="${routeArtist(currentAlbum.artistId)}">← ${escape(currentAlbum.artist)}</a><a class="back muted" href="#/">Ανακάλυψη</a></div>`:'<a class="back" href="#/">← Ανακάλυψη</a>'}
 function searchForm(value=''){return`<section class="search-zone" aria-label="Αναζήτηση μουσικής"><form class="search-form" id="search-form"><label class="search-field">${icons.search}<input id="search-input" name="q" type="search" autocomplete="off" aria-controls="live-results" aria-expanded="false" placeholder="Καλλιτέχνης, άλμπουμ ή τραγούδι…" aria-label="Αναζήτηση μουσικής" value="${escape(value)}" maxlength="180"></label><button class="button" type="submit">Αναζήτηση</button></form><div class="search-hints"><span>Δοκίμασε:</span>${['Διάφανα Κρίνα','Nirvana','Metallica','Χατζιδάκις'].map(x=>`<button data-search="${escape(x)}">${escape(x)}</button>`).join('<span> / </span>')}</div></section>`}
 function genreChips(){return`<div class="chips" aria-label="Μουσικά είδη">${[['all','Για σένα'],['greek','Ελληνική σκηνή'],['rock','Rock'],['metal','Metal'],['alternative rock','Alternative'],['jazz','Jazz'],['electronic','Electronic'],['hip hop','Hip-hop'],['pop','Pop']].map(([v,l])=>`<button class="chip ${activeGenre===v?'active':''}" data-genre="${v}" aria-pressed="${activeGenre===v}">${l}</button>`).join('')}</div>`}
-function dailyHero(){return chooseDaily(featured,library)[0]||featured[0]}
 const dayNotes={
   "1b022e01-4da6-387b-8658-8678046e4cef": "Ξεκίνα με το In Bloom και άκου πώς οι ήσυχες στροφές δίνουν τη θέση τους στις παραμορφωμένες κιθάρες.",
   "3d00fb45-f8ab-3436-a8e1-b4bfc4d66913": "Από την ακουστική εισαγωγή του Battery μέχρι το Damage, Inc., οι Metallica αλλάζουν διαρκώς ρυθμό.",
@@ -71,12 +71,7 @@ function laterButton(a){
 function spotlight(a){
  if(!a)return ''
  const r=a.rating||api.savedRating(a.id)
- return `<section class="spotlight"><a class="album-cover" href="${routeAlbum(a.id)}">${coverHTML(a,'',true)}</a><div><span class="eyebrow">Δίσκος της ημέρας</span><h1><a href="${routeAlbum(a.id)}">${escape(a.title)}</a></h1><a href="${routeArtist(a.artistId)}">${escape(a.artist)}</a> · ${escape(a.year)} <span id="day-score">${trustedRating(r)?'★ '+Number(r.value).toFixed(2)+' / 5':''}</span><p>${escape(dayNotes[a.id]||a.tags.slice(0,3).join(' · '))}</p>${spotifyQuick(a,true)}</div></section>`
-}
-function shelf(host,title,items,caption=''){
- if(!host.isConnected||!items.length)return
- host.innerHTML=`<div class="section-head"><div><h2>${title}</h2><small>${caption}</small></div></div>${grid(items.slice(0,12))}`
- images()
+ return `<section class="spotlight"><a class="album-cover" href="${routeAlbum(a.id)}">${coverHTML(a,'',true)}</a><div><span class="eyebrow">Δίσκος της ημέρας</span><h1><a href="${routeAlbum(a.id)}">${escape(a.title)}</a></h1><a href="${routeArtist(a.artistId)}">${escape(a.artist)}</a> · ${escape(a.year)} <span id="day-score">${trustedRating(r)?'★ '+Number(r.value).toFixed(2)+' / 5':''}</span><p>${escape(dayNotes[a.id]||a.tags.slice(0,3).join(' · '))}</p>${spotifyQuick(a,true)}${moreButton(a)}</div></section>`
 }
 function anniversaries(items,today){
  return items.filter(a=>a.date?.length===10&&a.date<today&&a.date.slice(4)===today.slice(4))
@@ -92,47 +87,311 @@ async function recentAlbums(artists,today){
  return [...new Map(out.map(a=>[a.id,a])).values()].sort((a,b)=>b.date.localeCompare(a.date))
 }
 async function weeklyAlbums(){
- const data=await api.request('https://api.listenbrainz.org/1/stats/sitewide/release-groups?range=week&count=30',{ttl:3600000})
+ const data=await api.request('https://api.listenbrainz.org/1/stats/sitewide/release-groups?range=week&count=100',{ttl:3600000})
  return (data.payload?.release_groups||[]).filter(r=>validId(r.release_group_mbid)&&validId(r.artist_mbids?.[0])&&r.release_group_name&&r.artist_name).map(r=>api.normalizeAlbum({id:r.release_group_mbid,title:r.release_group_name,'artist-credit':[{name:r.artist_name,artist:{name:r.artist_name,id:r.artist_mbids[0]}}]}))
 }
-async function home(){
- activeGenre='all'
- const a=dailyHero(),today=athensDay()
- main.innerHTML=`<div class="record-room">${searchForm()}<button class="text-button browse-link" id="browse-albums">Άλμπουμ ανά genre, χρονιά και βαθμολογία →</button>${genreChips()}${spotlight(a)}<section id="discovery"></section><section id="recent"></section><section id="weekly"></section><section id="hellenic"></section><section id="anniversary"></section></div>`
- const recent=$('#recent'),week=$('#weekly'),ann=$('#anniversary'),score=$('#day-score')
- images()
- const work=showGenre('all')
- shelf($('#hellenic'),'Η ελληνική σκηνή',featured.filter(x=>x.greek))
- api.request('./data/popular-albums.json').then(data=>{
-  const pool=[...new Map([...data.items,...featured].map(x=>[x.id,x])).values()]
-  shelf(ann,'Σαν σήμερα κυκλοφόρησε',anniversaries(pool,today),today.slice(5).split('-').reverse().join('/'))
- }).catch(()=>shelf(ann,'Σαν σήμερα κυκλοφόρησε',anniversaries(featured,today)))
- weeklyAlbums().then(items=>shelf(week,'Trending της εβδομάδας',items,'ListenBrainz · Περισσότερες ακροάσεις')).catch(()=>{})
- const artists=artistFavourites(library).filter(x=>validId(x.id))
- if(artists.length)recentAlbums(artists,today).then(items=>shelf(recent,'Νέα από αγαπημένους καλλιτέχνες',items,'Τελευταίες 90 ημέρες')).catch(()=>{})
- if(score)api.getAlbum(a.id).then(x=>{
-  if(!score.isConnected)return
-  if(trustedRating(x.rating))score.textContent='★ '+Number(x.rating.value).toFixed(2)+' / 5'
-  const link=api.spotifyLink(x.relations,'album')
-  if(link)score.closest('.spotlight').querySelector('.quick-play').outerHTML=spotifyQuick({...a,spotify:link},true)
- }).catch(()=>{})
- await work
-}
-
-function dailyKey(genre,collection=library){return 'toneary:daily:v3:'+athensDay()+':'+genre+':'+account.currentUser()?.id+':'+JSON.stringify(profile(collection).entries.map(e=>[e.album.id,e.rating,e.favorite]).sort())}
-function cachedDaily(genre){try{const data=JSON.parse(localStorage.getItem(dailyKey(genre)));return Array.isArray(data)&&data.length?data:null}catch{return null}}
 function imageReady(url,timeout=2500){return new Promise(resolve=>{const img=new Image();let settled=false;const done=ok=>{if(settled)return;settled=true;clearTimeout(timer);img.onload=img.onerror=null;resolve(ok)};const timer=setTimeout(()=>done(false),timeout);img.onload=()=>done(img.naturalWidth>0);img.onerror=()=>done(false);img.src=url})}
-async function readyDaily(items,genre,collection=library,{rotation=0,exclude=[]}={}){const ready=await Promise.all(items.map(async a=>{if(a.cover?.startsWith('./assets/covers/'))return a;if(await imageReady(a.cover))return a;const art=await api.catalogArtwork(a);if(!art)return null;if(await imageReady(art.cover))return {...a,...art};const embedded=await api.embeddedCover(art.cover);return embedded?{...a,...art,...embedded}:null}));const result=ready.filter(Boolean).slice(0,12);for(const a of chooseDaily(featured,collection,athensDay(),24,rotation,exclude)){if(result.length>=12)break;if(genre==='greek'&&!a.greek)continue;if(!result.some(x=>x.id===a.id)&&a.cover?.startsWith('./assets/covers/'))result.push(a)}return result}
-const dailyRequests=new Map(),dailyGenerations=new Map();let recommendationTimer;
-async function prepareDaily(genre,{refresh=false,exclude=[]}={}){
- const collection=JSON.parse(JSON.stringify(library)),key=dailyKey(genre,collection);if(refresh)dailyGenerations.set(key,(dailyGenerations.get(key)||0)+1);
- const generation=dailyGenerations.get(key)||0,requestKey=key+'|'+generation;
- if(!refresh)try{const cached=JSON.parse(localStorage.getItem(key));if(Array.isArray(cached)&&cached.length)return cached}catch{}
- if(dailyRequests.has(requestKey))return dailyRequests.get(requestKey);
- const work=(async()=>{let items;try{items=genre==='greek'?chooseDaily(featured.filter(a=>a.greek),collection,athensDay(),36,generation,exclude):await dailyPool(collection,featured,{rotation:generation,exclude});items=await readyDaily(items,genre,collection,{rotation:generation,exclude})}catch(error){if(refresh)throw error;items=chooseDaily(featured.filter(a=>genre!=='greek'||a.greek),collection)}if(generation===(dailyGenerations.get(key)||0))writePublic(localStorage,key,JSON.stringify(items));return items})();dailyRequests.set(requestKey,work);try{return await work}finally{dailyRequests.delete(requestKey)}
+let room
+function live(r){return room===r&&r.root.isConnected&&r.user===(account.currentUser()?.id||'guest')}
+function remember(r){
+ if(!live(r))return
+ try{localStorage.setItem(r.storage,JSON.stringify(r.state))}catch{if(!r.warned)toast('Δεν αποθηκεύτηκαν οι προτιμήσεις ανακάλυψης.');r.warned=true}
 }
-function scheduleRecommendations(){clearTimeout(recommendationTimer);recommendationTimer=setTimeout(()=>{prepareDaily('all').catch(()=>{});if(activeGenre==='greek')prepareDaily('greek').catch(()=>{})},1200)}
-async function showGenre(genre,{refresh=false}={}){if($('#hellenic'))$('#hellenic').hidden=genre==='greek';activeGenre=genre;if(!['all','greek'].includes(genre)){goSearch('','album',{genre,sort:'popular'});return}const token=++epoch;const host=$('#discovery');if(!host)return;document.querySelectorAll('[data-genre]').forEach(b=>{b.classList.toggle('active',b.dataset.genre===genre);b.setAttribute('aria-pressed',String(b.dataset.genre===genre))});const previous=[...host.querySelectorAll('[data-save]')].map(b=>b.dataset.save),refreshButton=host.querySelector('[data-refresh-recommendations]');if(refreshButton){refreshButton.disabled=true;refreshButton.textContent='Ετοιμάζονται…'}const personal=profile(library).entries.length>0;const render=items=>{host.innerHTML=`<div class="section-head"><div><span class="eyebrow">THE DAILY LISTENING ROOM · ${athensDay()}</span><h2>${genre==='greek'?'Η ελληνική σκηνή':personal?'Για εσένα':'Η σημερινή επιλογή'}</h2><p>${personal?'Από αγαπημένους καλλιτέχνες και συγγενικά μουσικά είδη.':'Διαφορετικοί δίσκοι κάθε μέρα. Πρόσθεσε αγαπημένα για προσωπικές προτάσεις.'}</p></div><button class="button ghost small" data-refresh-recommendations>↻ Νέες προτάσεις</button></div>${items.length?grid(items):empty('Η μουσική σε περιμένει','Δοκίμασε αναζήτηση για να ανακαλύψεις περισσότερους δίσκους.')}`;images()};const cached=!refresh&&cachedDaily(genre);if(cached){render(cached);return}if(!previous.length)host.innerHTML=loading('Ετοιμάζουμε τις σημερινές προτάσεις…');try{const items=await prepareDaily(genre,{refresh,exclude:refresh?previous:[]});if(token!==epoch||!host.isConnected)return;if(refresh&&previous.length&&!items.some(a=>!previous.includes(a.id))){toast('Δεν βρέθηκαν επιπλέον προτάσεις αυτή τη στιγμή.');return}render(items);if(refresh)toast('Οι προτάσεις ανανεώθηκαν.')}catch{if(token===epoch&&host.isConnected)toast('Δεν ολοκληρώθηκε η ανανέωση. Δοκίμασε ξανά.')}finally{if(refreshButton?.isConnected){refreshButton.disabled=false;refreshButton.textContent='↻ Νέες προτάσεις'}}}
+function tastes(r){
+ const p=profile(library),artists=new Set(p.artists.map(a=>a.id)),tags=[]
+ for(const a of Object.values(r.state.more)){artists.add(a.artistId);tags.push(...a.tags)}
+ for(const a of p.artists)tags.push(...(r.byArtist.get(a.id)?.tags||[]).slice(0,3))
+ return {artists,tags:[...new Set([...tags,...p.tags])].slice(0,14)}
+}
+function scoreFor(r,a){
+ const {artists,tags}=r.taste
+ return affinity(a,tags,artists)-(r.state.less[a.artistId]?40:0)-(r.state.seen[key(a)]?25:0)+10*hash(r.today+':'+r.rotation+':'+a.id)/4294967296
+}
+function ranked(r,items){
+ const scores=new Map(items.map(a=>[a.id,scoreFor(r,a)]))
+ return varied([...items].sort((a,b)=>scores.get(b.id)-scores.get(a.id)))
+}
+function allowed(r,a,slot){
+ if(slot!=='discovery'&&slot!=='highlight'&&r.reserved?.has(key(a)))return false
+ const personal=!['weekly','anniversary','recent'].includes(slot)
+ if(!validId(a.id)||!validId(a.artistId)||!a.title||!a.artist||!available(a,r.state,r.owned,personal))return false
+ for(const [name,rows] of r.rows)if(name!==slot&&rows.some(b=>matches(a,b)))return false
+ return true
+}
+async function verified(r,a){
+ const url=a.cover?.startsWith('./assets/covers/')?a.cover:api.safeCover(a.cover)
+ if(url&&await imageReady(url,3800))return a
+ if(!live(r))return
+ const art=await Promise.race([api.catalogArtwork(a).catch(()=>null),api.wait(3000).then(()=>null)])
+ if(api.safeCover(art?.cover)&&await imageReady(art.cover,3000))return {...a,...art}
+}
+function moreButton(a){
+ return `<button class="more-record" data-opinion="${escape(a.id)}" aria-label="Προτιμήσεις για ${escape(a.title)}" title="Προτιμήσεις">⋯</button>`
+}
+function section(r,id){return $('#'+id,r.root)}
+function heading(r,id,title,caption,controls=''){
+ section(r,id).innerHTML=`<div class="section-head"><div><h2>${escape(title)}</h2><small>${escape(caption)}</small></div>${controls}</div><div class="album-grid"></div>`
+}
+function watch(r,host){
+ images()
+ for(const card of host.querySelectorAll('.album-card:not([data-watched])')){card.dataset.watched='1';r.observer?.observe(card)}
+}
+async function fill(r,id,candidates,limit=10,keep=false){
+ const host=section(r,id),ticket=Symbol()
+ r.tokens[id]=ticket
+ const current=()=>live(r)&&ticket===r.tokens[id]
+ const rows=[],artists=new Set(),atomic=id==='discovery'
+ const pool=candidates.filter(a=>allowed(r,a,id)).slice(0,32)
+ const gridNode=$('.album-grid',host)
+ if(!keep){r.rows.delete(id);gridNode.replaceChildren();host.hidden=true}
+ for(let i=0;i<pool.length&&rows.length<limit&&current();i+=atomic?12:5){
+  const batch=pool.slice(i,i+(atomic?12:5))
+  const checked=await Promise.all(batch.map(a=>verified(r,a).catch(()=>null)))
+  if(!current())return
+  for(const a of checked){
+   if(!a||!allowed(r,a,id)||rows.some(b=>matches(a,b))||rows.length>=limit)continue
+   if(rows.length<5&&artists.has(clean(a.artist)))continue
+   if(!atomic&&!rows.length){gridNode.replaceChildren();gridNode.scrollLeft=0;r.rows.set(id,rows)}
+   rows.push(a);artists.add(clean(a.artist))
+   if(!atomic)gridNode.insertAdjacentHTML('beforeend',card(a,true))
+  }
+  if(!atomic&&rows.length){host.hidden=false;watch(r,host)}
+ }
+ if(!current())return
+ if(atomic&&rows.length){
+   const ready=rows.filter(a=>allowed(r,a,id))
+   if(ready.length){
+    r.rows.set(id,ready);gridNode.innerHTML=ready.map(a=>card(a,true)).join('');gridNode.scrollLeft=0
+    host.hidden=false;watch(r,host)
+    r.state.daily={day:r.today,items:ready.map(({id,title,artist,artistId,year,date,type,tags,cover,secondary})=>({id,title,artist,artistId,year,date,type,tags,cover:cover?.startsWith('data:')?undefined:cover,secondary}))}
+    remember(r)
+   }
+  }
+ if(!rows.length&&keep)toast('Δεν βρέθηκαν άλλες προτάσεις αυτή τη στιγμή.')
+ if(!rows.length&&!keep&&['hellenic','weekly','discovery'].includes(id)){
+  host.hidden=false
+  gridNode.innerHTML='<p class="muted">Δεν βρέθηκαν διαθέσιμοι δίσκοι με εξώφυλλο.</p>'
+ }
+ return rows
+}
+async function pickDay(r){
+ const host=section(r,'highlight'),state=r.state
+ const list=ranked(r,r.pool.filter(a=>allowed(r,a,'highlight'))).filter(a=>!state.days[key(a)]&&!featured.some(f=>matches(a,f)))
+ const prev=r.pool.find(a=>state.days[key(a)]===r.today)
+ const fallback=featured.filter(a=>!state.days[key(a)])
+ const options=[prev,...list.slice(0,7),...fallback].filter(a=>a&&allowed(r,a,'highlight'))
+ for(let i=0;i<options.length&&live(r);i+=4){
+  const batch=await Promise.all(options.slice(i,i+4).map(a=>verified(r,a).catch(()=>null)))
+  if(!live(r))return
+  const a=batch.find(x=>x&&allowed(r,x,'highlight'));if(!a)continue
+  r.rows.set('highlight',[a]);itemMap.set(a.id,a);state.days[key(a)]=r.today;remember(r)
+  host.innerHTML=spotlight(a);watch(r,host)
+  api.getAlbum(a.id).then(x=>{
+   if(!live(r)||r.rows.get('highlight')?.[0]!==a)return
+   const score=$('#day-score',host)
+   if(trustedRating(x.rating))score.textContent='★ '+Number(x.rating.value).toFixed(2)+' / 5'
+   const link=api.spotifyLink(x.relations,'album')
+   if(link)$('.quick-play',host).outerHTML=spotifyQuick({...a,spotify:link},true)
+  }).catch(()=>{})
+  return
+ }
+ host.replaceChildren()
+}
+async function personalList(r,refresh=false){
+ const host=section(r,'discovery'),button=$('[data-refresh-recommendations]',host)
+ if(button.disabled)return
+ button.disabled=true
+ try{
+  r.taste=tastes(r)
+  if(refresh)r.rotation++
+  const old=refresh?r.rows.get('discovery')||[]:[]
+  const items=ranked(r,r.pool.filter(a=>allowed(r,a,'discovery')&&!old.some(b=>matches(a,b))))
+  const saved=!refresh&&r.state.daily?.day===r.today?r.state.daily.items:[]
+  const choices=[...saved,...items.filter(x=>!saved.some(a=>matches(a,x)))]
+  r.reserved=new Set(choices.slice(0,12).map(key))
+  const rows=await fill(r,'discovery',choices,12,!!old.length)
+  if(refresh&&rows?.length)toast('Οι προτάσεις ανανεώθηκαν')
+ }finally{r.reserved=null;button.disabled=false}
+}
+function tabs(name,labels){
+ return '<div class="chips">'+labels.map((l,i)=>`<button class="chip ${i?'':'active'}" data-switch="${name}" data-mode="${i}" aria-pressed="${!i}">${l}</button>`).join('')+'</div>'
+}
+async function greekRecords(r,classic){
+ const end=Number(r.today.slice(0,4))-3
+ const range=classic?'1950-01-01 TO '+end+'-12-31':(end+1)+'-01-01 TO '+r.today
+ const query='(tag:greek OR tag:"greek rock" OR tag:"greek pop" OR tag:entechno OR tag:laiko OR tag:"greek hip hop") AND primarytype:album AND firstreleasedate:['+range+']'
+ const data=await api.mb('release-group/',{query,limit:100}).catch(()=>({}))
+ let items=(data['release-groups']||[]).map(api.normalizeAlbum)
+ if(items.length<24&&live(r)){
+  const releases=await api.mb('release/',{query:'lang:ell AND status:official AND primarytype:album AND date:['+range+']',limit:100}).catch(()=>({}))
+  for(const rec of releases.releases||[]){
+   const group=rec['release-group']
+   if(!group?.id||!rec['artist-credit']||group['secondary-types']?.length)continue
+   const date=group['first-release-date']||rec.date
+   if(!date||!classic&&Number(date.slice(0,4))<=end)continue
+   items.push(api.normalizeAlbum({...group,'artist-credit':rec['artist-credit'],'first-release-date':date}))
+  }
+ }
+ if(classic)items.push(...featured.filter(a=>a.greek))
+ return ranked(r,items.filter(a=>a.date&&a.date<=r.today&&!a.secondary?.length))
+}
+async function switchList(r,id,mode){
+ const host=section(r,id)
+ host.dataset.mode=String(mode)
+ for(const b of host.querySelectorAll('[data-switch]')){
+  const on=Number(b.dataset.mode)===mode;b.classList.toggle('active',on);b.setAttribute('aria-pressed',String(on))
+ }
+ r.tokens[id]=Symbol()
+ $('small',host).textContent='Φόρτωση…'
+ const check=()=>live(r)&&host.dataset.mode===String(mode)
+ let items=[],caption
+ if(id==='hellenic'){
+  const result=await (r.greek[mode]??=greekRecords(r,mode).catch(()=>[]))
+  items=result;caption=mode?'Παλαιότερες ελληνικές κυκλοφορίες':'Κυκλοφορίες από το '+(Number(r.today.slice(0,4))-2)
+ }else{
+  items=await (r.chart??=weeklyAlbums().catch(()=>[]))
+  const index=new Map(r.pool.map(a=>[a.id,a]))
+  items=items.map(x=>index.get(x.id)||r.pool.find(a=>matches(a,x))||x)
+  caption='ListenBrainz · Περισσότερες ακροάσεις'
+  if(mode){
+   const {artists,tags}=tastes(r)
+   items=items.filter(a=>affinity(a,tags,artists)>0&&!r.state.less[a.artistId])
+   caption='Εβδομαδιαία κατάταξη · Καλλιτέχνες και είδη που προτιμάς'
+  }
+ }
+ if(!check())return
+ $('small',host).textContent=caption
+ await fill(r,id,varied(items),10)
+}
+async function extras(r){
+ const artists=artistFavourites(library).filter(a=>validId(a.id))
+ if(artists.length)recentAlbums(artists,r.today).then(items=>{
+  if(!live(r))return
+  heading(r,'recent','Νέα από αγαπημένους καλλιτέχνες','Τελευταίες 90 ημέρες')
+  fill(r,'recent',varied(items.filter(a=>!a.secondary.some(t=>/compilation|live|remix|soundtrack/i.test(t))&&!/\b(live|remaster(?:ed)?|deluxe|soundtrack)\b/i.test(a.title))))
+ }).catch(()=>{})
+ const seeds=artists.length?artists:profile(library).artists
+ const seed=seeds.length?seeds[Math.floor(Date.parse(r.today)/86400000)%seeds.length]:null
+ let tags=seed&&(r.byArtist.get(seed.id)?.tags||seed.tags)||[]
+ if(seed&&!tags.length){
+  const info=await api.getArtist(seed.id).catch(()=>null)
+  tags=(info?.genres||[]).map(g=>g.name)
+ }
+ if(!live(r))return
+ if(seed&&tags.length){
+  const focus=tags.slice(0,5)
+  r.taste.tags=[...new Set([...focus,...r.taste.tags])]
+  const similar=ranked(r,r.pool.filter(a=>a.artistId!==seed.id&&affinity(a,focus,new Set())>0))
+  heading(r,'related','Με αφετηρία · '+seed.name,focus.slice(0,3).join(' · '))
+  fill(r,'related',similar,8)
+ }
+ const genre=r.taste.tags[0]||'alternative rock'
+ const more=await r.supplement
+ if(!live(r))return
+ if(!r.supplementAdded)r.pool.push(...more.items)
+ const candidates=ranked(r,r.pool.filter(a=>affinity(a,r.taste.tags.length?r.taste.tags:[genre],r.taste.artists)>0&&!r.state.less[a.artistId]))
+ const sources=varied(candidates,1).slice(0,5)
+ const potential=[]
+ for(const source of sources){
+  if(!live(r))return
+  const albums=await api.artistAlbums(source.artistId).catch(()=>({items:[]}))
+  for(const a of albums.items){
+   if(a.rating?.value>=4&&a.rating['votes-count']>=5&&!a.secondary?.length&&a.type==='Album')
+    potential.push({...a,artist:a.artist||source.artist,artistId:a.artistId||source.artistId})
+  }
+ }
+ if(!live(r)||!potential.length)return
+ const gems=(await popularity(potential.slice(0,80),'album')).filter(gem)
+ if(!live(r)||!gems.length)return
+ heading(r,'gems','Κρυμμένα διαμάντια','Τουλάχιστον 4/5 από 5 ψήφους · Κάτω από 8.000 ακροατές στο ListenBrainz')
+ fill(r,'gems',ranked(r,gems),8)
+}
+async function home(){
+ room?.observer?.disconnect()
+ activeGenre='all'
+ const today=athensDay(),user=account.currentUser()?.id||'guest',storage='toneary:discovery-v1:'+user
+ let state={days:{},seen:{},more:{},less:{},skip:{},heard:{}}
+ try{Object.assign(state,JSON.parse(localStorage.getItem(storage)))}catch{}
+ historyFeed(today,state)
+ main.innerHTML=`<div class="record-room">${searchForm()}<button class="text-button browse-link" id="browse-albums">Άλμπουμ ανά genre, χρονιά και βαθμολογία →</button>${genreChips()}<div id="highlight">${loading('Επιλέγουμε δίσκο ημέρας…')}</div>${['discovery','related','recent','gems','weekly','hellenic','anniversary'].map(id=>'<section id="'+id+'" hidden></section>').join('')}</div>`
+ const r=room={owned:[],root:$('.record-room'),user,storage,state,today,rows:new Map(),tokens:{},greek:[],rotation:0,byArtist:new Map()}
+ if('IntersectionObserver' in window)r.observer=new IntersectionObserver(entries=>{
+  if(!live(r))return
+  for(const e of entries)if(e.isIntersecting&&e.intersectionRatio>=.5){
+   const a=itemMap.get($('[data-save]',e.target)?.dataset.save)
+   if(a)state.seen[key(a)]=today
+   r.observer.unobserve(e.target)
+  }
+  clearTimeout(r.timer);r.timer=setTimeout(()=>remember(r),300)
+ },{threshold:.5})
+ const index=await api.request('./data/popular-albums.json').catch(()=>({items:[]}))
+ if(!live(r))return
+ r.pool=[...index.items,...featured]
+ for(const a of r.pool)if(!r.byArtist.has(a.artistId))r.byArtist.set(a.artistId,a)
+ r.owned=albumEntries(library).map(e=>e.album)
+ r.taste=tastes(r)
+ const genre=r.taste.tags[0]||'alternative rock'
+ r.supplement=api.dailyGenre(genre).catch(()=>api.genreAlbums(genre)).catch(()=>({items:[]}))
+ if(index.items.length<30){
+  const extra=await Promise.race([r.supplement,api.wait(3000).then(()=>null)])
+  if(!live(r))return
+  if(extra){r.pool.push(...extra.items);r.supplementAdded=true}
+ }
+ heading(r,'discovery',r.taste.artists.size?'Για εσένα':'Η σημερινή επιλογή','Οι προτάσεις προσαρμόζονται στις επιλογές σου','<button class="button ghost small" data-refresh-recommendations>↻ Νέες προτάσεις</button>')
+ heading(r,'weekly','Trending της εβδομάδας','ListenBrainz',tabs('weekly',['Παγκόσμια','Στα γούστα σου']))
+ heading(r,'hellenic','Η ελληνική σκηνή','',tabs('hellenic',['Σήμερα','Διαχρονικά']))
+ heading(r,'anniversary','Σαν σήμερα κυκλοφόρησε',today.slice(5).split('-').reverse().join('/'))
+ await pickDay(r)
+ if(!live(r))return
+ personalList(r)
+ fill(r,'anniversary',anniversaries(r.pool,today))
+ switchList(r,'weekly',0)
+ switchList(r,'hellenic',0)
+ extras(r).catch(()=>{})
+}
+function opinion(r,id){
+ const a=itemMap.get(id)
+ if(!a||!live(r))return
+ const k=key(a),s=r.state
+ const menu=document.createElement('dialog')
+ menu.className='opinion'
+ const options=[['skip','Δεν με ενδιαφέρει','Εμφάνιση ξανά'],['heard','Το έχω ήδη ακούσει','Δεν το έχω ακούσει'],['less','Λιγότερα από αυτόν τον καλλιτέχνη','Κανονική συχνότητα καλλιτέχνη'],['more','Περισσότερα σαν αυτό','Αναίρεση προτίμησης']]
+ menu.innerHTML='<h3>'+escape(a.title)+'</h3>'+options.map(([name,label,undo])=>'<button data-answer="'+name+'">'+(s[name][name==='less'?a.artistId:k]?undo:label)+'</button>').join('')+'<button>Κλείσιμο</button>'
+ document.body.append(menu)
+ menu.onclose=()=>menu.remove()
+ menu.onclick=e=>{
+  if(e.target!==menu&&!e.target.closest('button'))return
+  const name=e.target.dataset.answer
+  menu.close()
+  if(!name||!live(r))return
+  const ref=name==='less'?a.artistId:k,remove=!!s[name][ref]
+  if(remove)delete s[name][ref]
+  else if(name==='more'){
+   s.more[k]={artistId:a.artistId,tags:(a.tags?.length?a.tags:r.byArtist.get(a.artistId)?.tags||[]).slice(0,4)}
+   delete s.less[a.artistId];delete s.skip[k]
+  }else{
+   s[name][ref]=true
+   if(name==='skip')delete s.more[k]
+   if(name==='less')for(const [x,v] of Object.entries(s.more))if(v.artistId===a.artistId)delete s.more[x]
+  }
+  delete s.daily;remember(r);r.taste=tastes(r)
+  if(!remove&&['skip','heard'].includes(name)){
+   for(const [slot,rows] of r.rows){
+    const i=rows.findIndex(x=>matches(x,a));if(i<0)continue
+    rows.splice(i,1)
+    if(slot==='highlight'){section(r,slot).replaceChildren();pickDay(r)}
+    else{
+     const host=section(r,slot)
+     host.querySelector('[data-opinion="'+id+'"]')?.closest('.album-card')?.remove()
+     if(!rows.length){if(slot==='discovery')personalList(r,true);else if(!['weekly','hellenic'].includes(slot))host.hidden=true}
+    }
+   }
+  }
+  toast(remove?'Η προτίμηση αναιρέθηκε':'Η προτίμηση αποθηκεύτηκε σε αυτή τη συσκευή.')
+ }
+ menu.showModal()
+}
+function scheduleRecommendations(){if(room&&live(room)){room.owned=albumEntries(library).map(e=>e.album);room.taste=tastes(room)}}
 const searchUI=new SearchUI({artistLiked:id=>!!(isArtistEntry(library[id])&&library[id].favorite),rememberArtist:a=>artistMap.set(a.id,a),main,searchForm,back,grid,images,escape,loading,empty,errorView,external,icons,duration,goSearch});
 async function searchPage(query,mode='all',append=false){currentSearch=query;searchMode=mode;const token=++epoch;return searchUI.render(query,mode,append,()=>token===epoch)}
 
@@ -175,18 +434,30 @@ async function trackPage(id){const token=++epoch;main.innerHTML=back()+loading('
 function libraryPage(filter='all'){epoch++;libraryFilter=filter;const entries=albumEntries(library).sort((a,b)=>b.added-a.added),artists=artistFavourites(library);const rows=entries.filter(e=>filter==='all'||filter==='favorite'&&e.favorite||filter==='later'&&e.listenLater||filter==='rated'&&e.rating).map(e=>({...e.album,personal:e.rating}));const showArtists=filter==='all'||filter==='artists',showAlbums=filter!=='artists';main.innerHTML=`<section class="library-head"><span class="eyebrow">YOUR RECORD SHELF</span><h1>Η δισκοθήκη σου.</h1><p>Οι δίσκοι και οι καλλιτέχνες που αγαπάς.</p></section><div class="library-tools"><div class="chips">${[['all','Όλα'],['favorite','Αγαπημένα άλμπουμ'],['artists','Καλλιτέχνες'],['later','Να ακούσω'],['rated','Βαθμολογημένα']].map(([v,l])=>`<button class="chip ${filter===v?'active':''}" data-library-filter="${v}">${l}</button>`).join('')}</div><div><button class="text-button" id="export-library">Εξαγωγή</button><button class="text-button" id="import-library">Εισαγωγή</button><input id="import-file" type="file" accept="application/json,.json" hidden></div></div>${showAlbums&&rows.length?`<section><h2>Άλμπουμ</h2>${grid(rows)}</section>`:''}${showArtists&&artists.length?`<section class="saved-artists"><h2>Αγαπημένοι καλλιτέχνες</h2>${searchUI.body(artists,'artist')}</section>`:''}${!((showAlbums&&rows.length)||(showArtists&&artists.length))?empty(filter==='artists'?'Κράτησε τους αγαπημένους σου καλλιτέχνες':'Το επόμενο αγαπημένο σου περιμένει',filter==='artists'?'Πάτησε την καρδιά στη σελίδα ή στα αποτελέσματα ενός καλλιτέχνη.':'Πρόσθεσε δίσκους ή καλλιτέχνες στα αγαπημένα σου.','<a class="button" href="#/">Ανακάλυψε μουσική</a>'):''}<p class="notice">${account.currentUser()?'Η δισκοθήκη σου συγχρονίζεται σε όλες τις συσκευές σου.':'Συνδέσου για συγχρονισμό σε όλες τις συσκευές.'} Τα αγαπημένα συγκροτήματα και οι καλλιτέχνες επηρεάζουν τις προτάσεις σου.</p>`;images();const token=epoch;if(showArtists&&artists.length)searchUI.loadSnapshots(artists,()=>token===epoch)}
 function exportLibrary(){const blob=new Blob([JSON.stringify({app:'toneary',version:2,exported:new Date().toISOString(),library},null,2)],{type:'application/json'});const link=document.createElement('a');link.href=URL.createObjectURL(blob);link.download='toneary-library-'+new Date().toISOString().slice(0,10)+'.json';link.click();setTimeout(()=>URL.revokeObjectURL(link.href),1000)}
 async function importLibrary(file){if(!file)return;if(file.size>5e6){toast('Το αρχείο είναι πολύ μεγάλο.');return}try{const data=JSON.parse(await file.text());if(data.app!=='toneary'||![1,2].includes(data.version)||!data.library||typeof data.library!=='object'||Array.isArray(data.library))throw new Error();let count=0;const merged={...library};for(const[id,entry]of Object.entries(data.library)){if(!/^[a-f0-9-]{36}$/i.test(id)||!entry?.album||entry.album.id!==id||typeof entry.album.title!=='string')continue;const a=entry.album;if(a.kind==='artist'){merged[id]={album:artistRecord({id,name:a.title,artistType:a.artistType,tags:Array.isArray(a.tags)?a.tags:[]}),favorite:!!entry.favorite,added:Date.now()};count++;continue}merged[id]={album:{id,title:a.title.slice(0,500),artist:String(a.artist||'').slice(0,300),artistId:/^[a-f0-9-]{36}$/i.test(a.artistId)?a.artistId:'',year:String(a.year||'').slice(0,4),date:String(a.date||'').slice(0,10),type:String(a.type||'Album'),secondary:Array.isArray(a.secondary)?a.secondary.filter(v=>typeof v==='string'):[],tags:Array.isArray(a.tags)?a.tags.filter(v=>typeof v==='string'):[],cover:/^\.\/assets\/covers\/[a-f\d-]+\.(jpg|png|webp)$/.test(a.cover)?a.cover:api.safeCover(a.cover)},favorite:!!entry.favorite,listenLater:!!entry.listenLater,rating:Number.isInteger(entry.rating)&&entry.rating>=1&&entry.rating<=5?entry.rating:0,note:String(entry.note||'').slice(0,5000),added:Date.now()};count++}library=merged;if(persist()){libraryPage();toast(`Εισήχθησαν ${count} εγγραφές. Οι υπόλοιποι διατηρήθηκαν.`)}}catch{toast('Δεν είναι έγκυρο αρχείο εξαγωγής Toneary.')}}
-async function route(){rememberSearchView();renderedRoute=location.hash||'#/';lyricsSequence++;currentAlbum=null;epoch++;const hash=location.hash.slice(2),parts=hash.split('/');document.querySelectorAll('[data-nav]').forEach(a=>a.classList.toggle('active',a.dataset.nav===(parts[0]==='library'?'library':'home')));window.scrollTo({top:0,behavior:'instant'});document.title='Toneary — Ο κόσμος των δίσκων σου';try{if(parts[0]==='album'&&parts[1])await albumPage(decodeURIComponent(parts[1]));else if(parts[0]==='artist'&&parts[1])await artistPage(decodeURIComponent(parts[1]));else if(parts[0]==='track'&&parts[1])await trackPage(decodeURIComponent(parts[1]));else if(parts[0]==='library')libraryPage();else if(parts[0]==='search'){const params=new URLSearchParams(parts.slice(1).join('/'));if(!restoreSearchView(location.hash))await searchPage(params.get('q')||'',params.get('type')||'all')}else await home();if(currentAlbum)document.title=currentAlbum.title+' — '+currentAlbum.artist+' | Toneary'}catch(e){main.innerHTML=errorView(e)}}
+async function route(){if(room){remember(room);room.observer?.disconnect();room=null}rememberSearchView();renderedRoute=location.hash||'#/';lyricsSequence++;currentAlbum=null;epoch++;const hash=location.hash.slice(2),parts=hash.split('/');document.querySelectorAll('[data-nav]').forEach(a=>a.classList.toggle('active',a.dataset.nav===(parts[0]==='library'?'library':'home')));window.scrollTo({top:0,behavior:'instant'});document.title='Toneary — Ο κόσμος των δίσκων σου';try{if(parts[0]==='album'&&parts[1])await albumPage(decodeURIComponent(parts[1]));else if(parts[0]==='artist'&&parts[1])await artistPage(decodeURIComponent(parts[1]));else if(parts[0]==='track'&&parts[1])await trackPage(decodeURIComponent(parts[1]));else if(parts[0]==='library')libraryPage();else if(parts[0]==='search'){const params=new URLSearchParams(parts.slice(1).join('/'));if(!restoreSearchView(location.hash))await searchPage(params.get('q')||'',params.get('type')||'all')}else await home();if(currentAlbum)document.title=currentAlbum.title+' — '+currentAlbum.artist+' | Toneary'}catch(e){main.innerHTML=errorView(e)}}
 function goSearch(query,mode=searchMode,filters={}){location.hash='/search/'+new URLSearchParams({q:query,type:mode,...Object.fromEntries(Object.entries(filters).filter(([,v])=>v!==''&&v!==null&&v!==undefined))})}
 
 document.addEventListener('submit',event=>{if(event.target.id==='search-form'){event.preventDefault();const q=$('#search-input').value.trim();if(q)goSearch(q,location.hash.startsWith('#/search/')?searchMode:'all',location.hash.startsWith('#/search/')&&searchMode==='album'?searchUI.filters:{})}});
 document.addEventListener('click',async event=>{const b=event.target.closest('button');if(!b)return;
   if(b.hasAttribute('data-toggle-bio')){const copy=$('#artist-bio-copy');if(!copy)return;const expanded=b.getAttribute('aria-expanded')!=='true';copy.classList.toggle('is-expanded',expanded);b.setAttribute('aria-expanded',String(expanded));b.textContent=expanded?'Λιγότερα':'Περισσότερα';return}
-  if(b.hasAttribute('data-refresh-recommendations')){showGenre(activeGenre,{refresh:true});return}
+  if(b.hasAttribute('data-refresh-recommendations')){personalList(room,true);return}
   if(b.hasAttribute('data-load-audience')&&currentAlbum){const album=currentAlbum,host=$('#extra-audience');b.disabled=true;b.textContent='Φόρτωση…';try{const data=await albumAudience(album);if(currentAlbum?.id!==album.id)return;album.audience=data;if(host?.isConnected)host.innerHTML=extraAudienceHTML(data,escape)}catch{if(host?.isConnected)host.innerHTML='<p class="muted">Τα στοιχεία ακρόασης δεν είναι διαθέσιμα αυτή τη στιγμή.</p>'}return}
   if(b.dataset.saveArtist){toggleArtistFavorite(b.dataset.saveArtist);return}
   if(b.dataset.save){toggleFavorite(b.dataset.save);return}
   if(b.dataset.search){goSearch(b.dataset.search,'all');return}
-  if(b.dataset.genre){showGenre(b.dataset.genre);$('#discovery')?.scrollIntoView({block:'start'});return}
+  if(b.dataset.opinion){opinion(room,b.dataset.opinion);return}
+  if(b.dataset.switch){switchList(room,b.dataset.switch,Number(b.dataset.mode));return}
+  if(b.dataset.genre){
+   const genre=b.dataset.genre
+   if(!['all','greek'].includes(genre)){goSearch('','album',{genre,sort:'popular'});return}
+   for(const chip of document.querySelectorAll('[data-genre]')){
+    const on=chip.dataset.genre===genre
+    chip.classList.toggle('active',on);chip.setAttribute('aria-pressed',String(on))
+   }
+   const host=$(genre==='greek'?'#hellenic':'#discovery')
+   if(host){host.hidden=false;host.scrollIntoView({block:'start'})}
+   return
+  }
   if(b.dataset.genreSearch){goSearch('','album',{genre:b.dataset.genreSearch,sort:'popular'});return}
   if(b.id==='browse-albums'){goSearch('','album');return}
   if(b.dataset.searchMode){goSearch(currentSearch,b.dataset.searchMode,searchUI.filters||{});return}
@@ -234,7 +505,7 @@ updateCount();
 try{const response=await fetch('./data/featured.json');if(!response.ok)throw new Error();featured=await response.json()}catch{toast('Δεν φορτώθηκαν οι αρχικές προτάσεις. Η αναζήτηση παραμένει διαθέσιμη.')}
 let bootstrapping=true;
 main.innerHTML=loading('Φορτώνουμε τη δισκοθήκη σου…');
-await mountAccount({toast,onUser:()=>{searchViews.clear();noteDrafts.clear();const note=$('#personal-note');if(note){note.dataset.dirty='false';note.value=''}},onLibrary:value=>{const changed=JSON.stringify(library)!==JSON.stringify(value);library=value;updateCount();updateFavoriteButtons();if(changed&&!bootstrapping)scheduleRecommendations();if(changed&&!bootstrapping){if(location.hash.startsWith('#/library'))libraryPage(libraryFilter);else if(currentAlbum)renderAlbum();}}});
+await mountAccount({toast,onUser:()=>{if(!bootstrapping&&$('.record-room'))queueMicrotask(()=>{if($('.record-room'))home()});searchViews.clear();noteDrafts.clear();const note=$('#personal-note');if(note){note.dataset.dirty='false';note.value=''}},onLibrary:value=>{const changed=JSON.stringify(library)!==JSON.stringify(value);library=value;updateCount();updateFavoriteButtons();if(changed&&!bootstrapping)scheduleRecommendations();if(changed&&!bootstrapping){if(location.hash.startsWith('#/library'))libraryPage(libraryFilter);else if(currentAlbum)renderAlbum();}}});
 document.addEventListener('submit',event=>{if(event.target.id==='album-filters'){event.preventDefault();searchUI.applyFilters(event.target)}});
 await route();bootstrapping=false;
 

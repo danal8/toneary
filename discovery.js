@@ -13,3 +13,40 @@ export async function dailyPool(library,featured,{rotation=0,exclude=[]}={}){
  if(p.artists.length){const explicit=p.artists.filter(a=>a.explicit),seeds=explicit.length?explicit:p.artists;const a=seeds[n%seeds.length];jobs.push(Promise.race([api.artistAlbums(a.id).then(r=>pool.push(...r.items.map(x=>({...x,artist:x.artist||a.name,artistId:x.artistId||a.id})))),new Promise(resolve=>setTimeout(resolve,4000))]))}
  await Promise.allSettled(jobs);const popular=await popularity(pool,'album');const known=popular.filter(a=>featured.some(f=>f.id===a.id)||p.artists.some(x=>x.explicit&&x.id===a.artistId)||(a.listeners||0)>=250);return chooseDaily(known.length?known:featured,library,day,24,rotation,exclude)
 }
+
+// Identity across editions and providers. Never use a title alone.
+export const clean=s=>String(s||'').normalize('NFD').replace(/\p{M}/gu,'').toLowerCase().replace(/ς/g,'σ').replace(/[^\p{L}\p{N}]+/gu,' ').trim()
+export function key(a){
+ const title=String(a.title||'').replace(/\s*(?:\(|\[| - | – | — )[^()[\]]*(?:deluxe|remaster|expanded|anniversary|special edition|bonus track)[^()[\]]*[\])]?\s*$/i,'')
+ return clean(a.artist)+'|'+(clean(title)||a.id)
+}
+export function matches(a,b){
+ return a.id===b.id||key(a)===key(b)||(a.artistId&&a.artistId===b.artistId&&key(a).split('|')[1]===key(b).split('|')[1])
+}
+export function varied(rows,limit=2){
+ const first=[],rest=[],counts=new Map(),seen=new Set(),ids=new Set()
+ for(const a of rows){
+  const k=key(a),artist=clean(a.artist),n=counts.get(artist)||0
+  if(!artist||!a.title||seen.has(k)||ids.has(a.id)||n>=limit)continue
+  seen.add(k);ids.add(a.id);counts.set(artist,n+1)
+  ;(n?rest:first).push(a)
+ }
+ return first.concat(rest)
+}
+export function age(day,date){return (Date.parse(day)-Date.parse(date))/86400000}
+export function available(a,state,collection,personal=true){
+ const k=key(a)
+ return !state.skip[k]&&(!personal||(!collection.some(b=>matches(a,b))&&!state.heard[k]))
+}
+export function affinity(a,tags,artists){
+ const genres=new Set((a.tags||[]).map(clean))
+ return (artists.has(a.artistId)?5:0)+tags.reduce((s,t,i)=>s+(genres.has(clean(t))?Math.max(1,4-i/3):0),0)
+}
+export function gem(a){
+ return a.type==='Album'&&!a.secondary?.length&&Number(a.rating?.value)>=4&&Number(a.rating?.['votes-count'])>=5&&a.listeners>0&&a.listeners<8000
+}
+export function history(day,state){
+ for(const [k,d] of Object.entries(state.days))if(age(day,d)>=90)delete state.days[k]
+ for(const [k,d] of Object.entries(state.seen))if(age(day,d)>=30)delete state.seen[k]
+ return state
+}
