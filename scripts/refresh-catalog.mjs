@@ -25,13 +25,20 @@ const add=a=>{
 }
 for(const a of old?.items||[])if(a.date>=date(365*5)||a.lastChart>=date(60))add(a)
 async function releases(){
- const spans=[[0,6],[7,14],[15,29],[30,59],[60,89],[90,134],[135,179],[0,29,'rock'],[0,89,'metal'],[0,179,'alternative rock'],[0,179,'indie rock'],[0,179,'greek'],[180,730],[731,1825]]
+ const spans=[[0,364,'ell'],[0,6],[7,14],[15,29],[30,59],[60,89],[90,134],[135,179],[0,29,'rock'],[0,89,'metal'],[0,179,'alternative rock'],[0,179,'indie rock'],[0,179,'greek'],[180,730],[731,1825]]
  for(const [lo,hi,tag,second] of spans){
   if(Date.now()-start>145000)break
   const q='primarytype:album AND status:official AND firstreleasedate:['+date(hi)+' TO '+date(lo)+'] AND NOT secondarytype:*'+(tag?' AND tag:"'+tag+'"':'')
-  const result=await get('https://musicbrainz.org/ws/2/release-group/?'+new URLSearchParams({query:q,fmt:'json',limit:100}))
+  const greek=tag==='ell'
+  const result=await get('https://musicbrainz.org/ws/2/'+(greek?'release':'release-group')+'/?'+new URLSearchParams({query:greek?'(lang:ell OR lang:gre) AND primarytype:album AND status:official AND date:['+date(hi)+' TO '+day+']':q,fmt:'json',limit:100}))
   if(!result&&!second)spans.push([lo,hi,tag,true])
   if(second&&result)recovered++
+  for(const rec of result?.releases||[]){
+   const group=rec['release-group'],c=rec['artist-credit']?.[0]
+   if(!group||group['secondary-types']?.length||!rec.date||rec['cover-art-archive']?.front===false)continue
+   const first=group['first-release-date']||rec.date
+   add({id:group.id,title:group.title||rec.title,artist:c?.name||c?.artist?.name,artistId:c?.artist?.id,date:first,year:first.slice(0,4),type:group['primary-type']||'Album',secondary:[],tags:['greek'],greek:true,editionOnly:!group['first-release-date']})
+  }
   for(const x of result?.['release-groups']||[]){
    if(x['secondary-types']?.length)continue
    const c=x['artist-credit']?.[0]
@@ -80,7 +87,7 @@ for(const a of items){
  a.gain=prior&&counts[a.id]!=null?Math.max(0,counts[a.id]-series[prior][a.id])||0:0
 }
 const total=new Set([...base.items,...items].map(a=>a.id)).size
-console.log('TONEARY_CATALOG',JSON.stringify({day,total,recovered,previous:old?.items?.length,added:total-base.items.length,charts:ids.size,days30:fresh.filter(a=>a.date>=date(29)).length,days90:fresh.filter(a=>a.date>=date(89)).length,days180:fresh.length,listeners:Object.keys(counts).length,sample:fresh.filter(a=>a.tags?.length).slice(0,3).map(a=>[a.title,a.date])}))
+console.log('TONEARY_CATALOG',JSON.stringify({day,total,greek:items.filter(a=>a.greek).length,recovered,previous:old?.items?.length,added:total-base.items.length,charts:ids.size,days30:fresh.filter(a=>a.date>=date(29)).length,days90:fresh.filter(a=>a.date>=date(89)).length,days180:fresh.length,listeners:Object.keys(counts).length,sample:fresh.filter(a=>a.tags?.length).slice(0,3).map(a=>[a.title,a.date])}))
 if(!items.length&&!old?.items?.length)throw Error('Both providers unavailable, retain the previous deployment')
 if(!items.length&&old?.items?.length)await writeFile('data/rotation.json',JSON.stringify(old))
 else await writeFile('data/rotation.json',JSON.stringify({day,prior,series,items}))

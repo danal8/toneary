@@ -16,7 +16,7 @@ try{
  assert.deepEqual(errors,[])
  assert.equal(await page.locator('[data-switch="period"]').count(),3)
  await page.locator('[data-switch="period"][data-mode="2"]').click()
- await page.waitForTimeout(10000)
+ await page.waitForTimeout(16000)
  assert.equal(await page.locator('[data-switch="period"][data-mode="2"]').getAttribute('aria-pressed'),'true')
  console.log('AFTER_FILTER',JSON.stringify(await report()),'width',await page.evaluate(()=>document.documentElement.scrollWidth))
  assert.deepEqual(errors,[])

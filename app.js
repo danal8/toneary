@@ -105,7 +105,7 @@ function tastes(r){
 }
 function scoreFor(r,a){
  const {artists,tags}=r.taste
- return affinity(a,tags,artists)-(r.state.less[a.artistId]?40:0)-(r.state.seen[key(a)]?25:0)+10*hash(r.today+':'+r.rotation+':'+a.id)/4294967296
+ return 2*affinity(a,tags,artists)+Math.min(5,Math.log2(1+(a.listeners||0))/2)+(a.tags?.length?2:0)-(r.state.less[a.artistId]?40:0)-(r.state.seen[key(a)]?25:0)+10*hash(r.today+':'+r.rotation+':'+a.id)/4294967296
 }
 function ranked(r,items){
  const scores=new Map(items.map(a=>[a.id,scoreFor(r,a)]))
@@ -206,7 +206,7 @@ async function personalList(r,refresh=false){
   r.taste=tastes(r)
   if(refresh)r.rotation++
   const old=refresh?r.rows.get('discovery')||[]:[]
-  const items=mixYears(ranked(r,r.pool.filter(a=>allowed(r,a,'discovery')&&!old.some(b=>matches(a,b)))),r.today)
+  const items=mixYears(ranked(r,r.pool.filter(a=>!a.editionOnly&&allowed(r,a,'discovery')&&!old.some(b=>matches(a,b)))),r.today)
   const saved=!refresh&&r.state.daily?.version===2&&r.state.daily.day===r.today?r.state.daily.items:[]
   const choices=[...saved,...items.filter(x=>!saved.some(a=>matches(a,x)))]
   r.reserved=new Set(choices.slice(0,12).map(key))
@@ -221,8 +221,10 @@ async function greekRecords(r,classic){
  const end=Number(r.today.slice(0,4))-1
  const range=classic?'1950-01-01 TO '+end+'-12-31':(end+1)+'-01-01 TO '+r.today
  const query='(tag:greek OR tag:"greek rock" OR tag:"greek pop" OR tag:entechno OR tag:laiko OR tag:"greek hip hop") AND primarytype:album AND firstreleasedate:['+range+']'
+ const local=r.pool.filter(a=>(a.greek||a.tags?.some(t=>/^greek\b/i.test(t)))&&studio(a)&&Number(a.year)>end)
+ if(!classic&&local.length>=4)return ranked(r,local).sort((a,b)=>b.date.localeCompare(a.date))
  const data=await api.mb('release-group/',{query,limit:100}).catch(()=>({}))
- let items=(data['release-groups']||[]).map(api.normalizeAlbum)
+ let items=[...local,...(data['release-groups']||[]).map(api.normalizeAlbum)]
  if(items.length<24&&live(r)){
   const releases=await api.mb('release/',{query:'lang:ell AND status:official AND primarytype:album AND date:['+range+']',limit:100}).catch(()=>({}))
   for(const rec of releases.releases||[]){
@@ -285,7 +287,7 @@ function displayReleases(r){
   b.setAttribute('aria-pressed',String(on));b.classList.toggle('active',on)
  }
  const span=[30,90,180][r.period]
- const items=r.pool.filter(a=>freshAlbum(a,r.today,span)&&(!r.tailored||(!r.state.less[a.artistId]&&affinity(a,tags,artists)>0)))
+ const items=r.pool.filter(a=>!a.editionOnly&&freshAlbum(a,r.today,span)&&(!r.tailored||(!r.state.less[a.artistId]&&affinity(a,tags,artists)>0)))
  const weight=a=>Math.log2(1+(a.listeners||0))+Math.log2(1+(a.weekly||0))+(a.tags?.length?2:0)+(r.tailored?affinity(a,tags,artists):0)
  items.sort((a,b)=>weight(b)-weight(a)||b.date.localeCompare(a.date))
  $('small',host).textContent='Studio άλμπουμ · Τελευταίες '+span+' ημέρες'
@@ -387,7 +389,7 @@ async function home(){
  if(!live(r))return
  personalList(r)
  displayReleases(r)
- const rising=dynamic.items.filter(a=>a.gain>0&&freshAlbum(a,today)).sort((a,b)=>b.gain-a.gain)
+ const rising=dynamic.items.filter(a=>!a.editionOnly&&a.gain>0&&freshAlbum(a,today)).sort((a,b)=>b.gain-a.gain)
  if(rising.length){
   heading(r,'rising','Ανερχόμενα','Μεγαλύτερη αύξηση ακροατών στο ListenBrainz από '+dynamic.prior)
   fill(r,'rising',varied(rising,1),8)
